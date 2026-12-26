@@ -18,6 +18,7 @@
 "directWatchOverdue" = "Meting te laat";
 "directWatchDiagnosis" = "Diagnose";
 "directWatchAdded" = "Watch-verbinding toegevoegd";
+"directWatchReady" = "Gereed";
 
 // Direct to Watch collection control
 "directWatchPausedShort" = "Gepauzeerd";
@@ -106,3 +107,36 @@
 "directWatchAlertExplanation" = "De grenzen volgen het alarmschema op de iPhone. Watch-meldingen vereisen actieve verzameling en meer dan 60 seconden zonder iPhone-contact.";
 "directWatchScheduleUnavailable" = "Synchroniseer iPhone-alarmen";
 "directWatchUrgentLowGlucose" = "%@: dringend lage glucose";
+"directWatchEnabled" = "Ingeschakeld";
+"directWatchDisabled" = "Uitgeschakeld";
+"directWatchUploaded" = "Geüpload";
+"directWatchUploadPending" = "In wachtrij";
+"directWatchUploadError" = "Fout";
+"directWatchUploadNotTracked" = "Niet bijgehouden";
+
+/* Direct to Watch cloud upload */
+"directWatchNightscoutUpload" = "Nightscout";
+"directWatchDexcomShareUpload" = "Dexcom Share";
+
+// Direct to Watch setup, handoff and status
+"directWatchCollectionInactive" = "Metingen verzamelen is inactief";
+"directWatchBluetoothUnavailable" = "Bluetooth niet beschikbaar";
+"directWatchWatchIsCurrentlyCollector" = "Watch leest sensor uit";
+"directWatchPhoneIsCurrentlyCollector" = "iPhone leest sensor uit";
+"directWatchLinkConnecting" = "Verbinden…";
+"directWatchLinkNotScanning" = "Zoekt niet";
+"directWatchLinkScanning" = "Zoeken…";
+"directWatchLinkReconnecting" = "Opnieuw verbinden…";
+"directWatchResetSingleLinkConnectionExplanation" = "Maakt opnieuw verbinding met de huidige sensor en houdt de Watch als verzamelaar.";
+"directWatchSwitchToWatch" = "Overschakelen naar Watch";
+"directWatchHandoffRetry" = "Opnieuw overschakelen naar Watch";
+"directWatchHandoffPending" = "Overschakelen naar Watch…";
+"directWatchSwitchToPhone" = "Overschakelen naar iPhone";
+"directWatchReturnUnconfirmed" = "De overschakeling naar de iPhone kon niet worden bevestigd. Probeer het opnieuw wanneer de Watch bereikbaar is.";
+"directWatchReturningToPhone" = "Overschakelen naar iPhone…";
+"directWatchHandoffUnconfirmed" = "De overschakeling kon niet worden bevestigd. Probeer het opnieuw wanneer beide apparaten bereikbaar zijn.";
+"directWatchHandoffRequiresNativeAlgorithm" = "Kies op de iPhone bij Algoritmetype het native algoritme om metingen op de Watch te verzamelen.";
+"directWatchHandoffNeedsRecovery" = "Open ‘Direct naar Watch’ op de iPhone om opnieuw over te schakelen.";
+"directWatchPending" = "In wachtrij";
+"directWatchKeepWatchAwakeForHandoff" = "Houd dit scherm aan totdat de overschakeling is voltooid.";
+"directWatchOpenPhoneForHandoff" = "Open xDrip4iOS op de iPhone en houd beide apparaten bij elkaar.";

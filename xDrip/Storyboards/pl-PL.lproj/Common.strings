@@ -1,3 +1,4 @@
+"common_backfilled" = "Uzupełniono";
 
 /////////////////////////////////////////////////////////////////////////////////////////////
 /////   Translation needed - remove this header after translation                       /////
@@ -200,3 +201,4 @@
 
 /* Status label, including Direct to Watch in Advanced Settings. */
 "common_enabled" = "Włączone";
+"common_disabled" = "Wyłączone";

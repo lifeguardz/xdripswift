@@ -1,3 +1,4 @@
+"common_backfilled" = "Bakåtfylld";
 "common_Ok" = "OK";
 "common_cancel" = "Avbryt";
 "common_close" = "Stäng";
@@ -90,3 +91,4 @@
 
 /* Status label, including Direct to Watch in Advanced Settings. */
 "common_enabled" = "Aktiverat";
+"common_disabled" = "Inaktiverad";

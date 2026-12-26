@@ -20,7 +20,12 @@ import SwiftUI
     private let applicationCoordinator: RootApplicationCoordinator
     private let tabTitles: RootTabTitles
 
+    // Hosted unit tests create their own services and stores.
+    private let isRunningUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     init() {
+        UserDefaults.standard.migrateLegacySmoothingAlgorithm()
+
         let applicationCoordinator = RootApplicationCoordinator()
         let stateModel = RootTabStateModel()
 
@@ -34,24 +39,30 @@ import SwiftUI
         )
         _stateModel = StateObject(wrappedValue: stateModel)
 
-        applicationCoordinator.start(rootTabStateModel: stateModel)
+        if !isRunningUnitTests {
+            applicationCoordinator.start(rootTabStateModel: stateModel)
+        }
     }
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                // Keep rotation resizes on the app palette instead of exposing the system window.
-                ConstantsAppColors.background
-                    .ignoresSafeArea()
+            if isRunningUnitTests {
+                Color.clear
+            } else {
+                ZStack {
+                    // Keep rotation resizes on the app palette instead of exposing the system window.
+                    ConstantsAppColors.background
+                        .ignoresSafeArea()
 
-                RootTabView(
-                    stateModel: stateModel,
-                    applicationCoordinator: applicationCoordinator,
-                    tabTitles: tabTitles
-                )
+                    RootTabView(
+                        stateModel: stateModel,
+                        applicationCoordinator: applicationCoordinator,
+                        tabTitles: tabTitles
+                    )
+                }
+                .background(ConstantsAppColors.background)
+                .onOpenURL(perform: stateModel.receiveIncomingBackup)
             }
-            .background(ConstantsAppColors.background)
-            .onOpenURL(perform: stateModel.receiveIncomingBackup)
         }
     }
 }

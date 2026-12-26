@@ -3,10 +3,23 @@ import CoreData
 
 public class BgReading: NSManagedObject {
 
+    func recordWatchAdjustment(_ adjustment: WatchReadingAdjustment) {
+        usesWatchCollectedAdjustment = true
+        watchAdjustedValue = adjustment.adjustedValue.map { NSNumber(value: $0) }
+        adjustedValue = watchAdjustedValue
+    }
+
+    /// The stored source still identifies these readings after the active CGM changes.
+    var isLibre2Gen2: Bool { deviceName == CGMTransmitterType.Libre2Gen2.rawValue }
+
     /// Retain every Watch receipt, including historical collection, for diagnosis.
     /// Only a live collection contributes to the shared-collector icon. Phone delivery
     /// can happen much later and must not turn a live Watch collection into backfill.
-    func recordWatchCollection(at receivedAt: Date, collectedAt: Date? = nil, isBackfill: Bool = false) {
+    func recordWatchCollection(at receivedAt: Date, collectedAt: Date? = nil, isBackfill: Bool = false,
+                               allowsSharedCollection: Bool = true) {
+        // A live Watch reading may replace a phone recovery of the same Libre minute.
+        // Overlap across a handoff never confirms simultaneous collection.
+        if !allowsSharedCollection && !valueIsFromWatch && (isBackfill || phoneCollectedLive?.boolValue != false) { return }
         if watchReceivedAt == nil { watchReceivedAt = receivedAt }
         // Older stores/payloads have no acquisition time. Do not invent one from sync time.
         if let collectedAt, watchCollectedAt == nil { watchCollectedAt = collectedAt }
@@ -130,9 +143,13 @@ public class BgReading: NSManagedObject {
     }
     
     func slopeOrdinal() -> Int {
-        let slope_by_minute = calculatedValueSlope * 60000
+        Self.slopeOrdinal(slope: calculatedValueSlope, hidden: hideSlope)
+    }
+
+    static func slopeOrdinal(slope: Double, hidden: Bool) -> Int {
+        let slope_by_minute = slope * 60000
         var ordinal = 0
-        if(!hideSlope) {
+        if !hidden {
             if (slope_by_minute <= (-3.5)) {
                 ordinal = 7
             } else if (slope_by_minute <= (-2)) {
@@ -154,8 +171,16 @@ public class BgReading: NSManagedObject {
     
     /// creates string with bg value in correct unit or "HIGH" or "LOW", or other like ???
     func unitizedString(unitIsMgDl: Bool) -> String {
+        unitizedString(for: finalValue, unitIsMgDl: unitIsMgDl)
+    }
+
+    func latestSmoothingChangesDisplayedValue(unitIsMgDl: Bool) -> Bool {
+        guard let smoothedValue = latestSmoothedValue else { return false }
+        return unitizedString(for: smoothedValue, unitIsMgDl: unitIsMgDl) != unitizedString(for: baselineValue, unitIsMgDl: unitIsMgDl)
+    }
+
+    private func unitizedString(for value: Double, unitIsMgDl: Bool) -> String {
         var returnValue: String
-        let value = finalValue
         
         if (value >= 400) {
             returnValue = Texts_Common.HIGH
@@ -301,31 +326,46 @@ public class BgReading: NSManagedObject {
     /// - returns:
     ///     - calculated slope and hideSlope
     func calculateSlope(lastBgReading:BgReading) -> (Double, Bool) {
-        let timeIntervalInMinutes = timeStamp.timeIntervalSince(lastBgReading.timeStamp) / 60.0
-
-        // never create a trend from an equal, newer, very close or discontinuous reading
-        if timeIntervalInMinutes < Double(ConstantsBGGraphBuilder.minSlopeInMinutes) || timeIntervalInMinutes > Double(ConstantsBGGraphBuilder.maxSlopeInMinutes) {
-            return (0, true)
-        }
-        
-        return ((lastBgReading.finalValue - finalValue) / (lastBgReading.timeStamp.toMillisecondsAsDouble() - timeStamp.toMillisecondsAsDouble()), false)
+        return Self.slope(currentValue: finalValue, currentDate: timeStamp, previousValue: lastBgReading.finalValue, previousDate: lastBgReading.timeStamp)
     }
 
     var finalValue: Double {
-        if let smoothedValue = smoothedValue?.doubleValue {
-            return smoothedValue
-        }
-        
-        if let adjustedValue = adjustedValue?.doubleValue {
-            return adjustedValue
-        }
-        
-        return calculatedValue
+        latestSmoothedValue ?? historicalValue
     }
+
+    var latestSmoothedValue: Double? {
+        latestSmoothingState?.smoothedValue
+    }
+
+    private var latestSmoothingState: LatestReadingSmoothing.LiveState? {
+        guard let state = LatestReadingSmoothing.liveState, state.readingID == id else { return nil }
+        return state
+    }
+
+    var baselineValue: Double {
+        adjustedValue?.doubleValue ?? calculatedValue
+    }
+
+    /// Historical exports exclude smoothing of the current reading.
+    var historicalValue: Double {
+        smoothedValue?.doubleValue ?? baselineValue
+    }
+
+    static func slope(currentValue: Double, currentDate: Date, previousValue: Double, previousDate: Date) -> (Double, Bool) {
+        let interval = currentDate.timeIntervalSince(previousDate)
+        guard interval >= .minutes(Double(ConstantsBGGraphBuilder.minSlopeInMinutes)),
+              interval <= .minutes(Double(ConstantsBGGraphBuilder.maxSlopeInMinutes)) else { return (0, true) }
+        return ((currentValue - previousValue) / (interval * 1000), false)
+    }
+
     
     /// slopeName for upload to Nightscout
     public var slopeName:String {
-        let slope_by_minute:Double = calculatedValueSlope * 60000
+        Self.slopeName(slope: calculatedValueSlope, hidden: hideSlope)
+    }
+
+    static func slopeName(slope: Double, hidden: Bool) -> String {
+        let slope_by_minute = slope * 60000
         var arrow = "NONE"
         if (slope_by_minute <= (-3.5)) {
             arrow = "DoubleDown" // ↓↓
@@ -343,7 +383,7 @@ public class BgReading: NSManagedObject {
             arrow = "DoubleUp" // ↑↑
         }
         
-        if(hideSlope) {
+        if hidden {
             arrow = "NOT COMPUTABLE"
         }
         return arrow
@@ -360,6 +400,16 @@ public struct BgReadingSnapshot: Sendable, Hashable {
     public let finalValue: Double
     public let adjustedValue: Double?
     public let smoothedValue: Double?
+
+    var historicalValue: Double {
+        smoothedValue ?? adjustedValue ?? calculatedValue
+    }
+
+    var displayedSmoothedValue: Double? {
+        // The snapshot's final value also includes any smoothing applied to the live reading.
+        finalValue != historicalValue ? finalValue : smoothedValue
+    }
+
     public let backfilledAt: Date?
     public let valueIsFromWatch: Bool
     public let watchReceivedAt: Date?
@@ -368,6 +418,7 @@ public struct BgReadingSnapshot: Sendable, Hashable {
     public let hideSlope: Bool
     public let id: String
     public let deviceName: String?
+    var isLibre2Gen2: Bool { deviceName == CGMTransmitterType.Libre2Gen2.rawValue }
     public let calibrationSnapshot: CalibrationSnapshot?
     public let sensorID: String?
     public let objectID: NSManagedObjectID

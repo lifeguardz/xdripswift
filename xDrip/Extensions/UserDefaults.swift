@@ -1,4 +1,5 @@
 import Foundation
+#if os(iOS)
 import UIKit
 import ActivityKit
 
@@ -17,8 +18,11 @@ enum AutomaticBasalRenderingStyle: Int, CaseIterable {
     }
 }
 
+#endif
+
 extension UserDefaults {
 
+    #if os(iOS)
     /// shared user defaults
     private static let sharedUserDefaults = UserDefaults(suiteName: Bundle.main.appGroupSuiteName)
 
@@ -31,6 +35,8 @@ extension UserDefaults {
         }
 
     }
+
+    #endif
 
     /// keys for settings and user defaults. For reading and writing settings, the keys should not be used, the specific functions kan be used.
     public enum Key: String {
@@ -213,6 +219,12 @@ extension UserDefaults {
         case smallCarbTreatmentThreshold = "smallCarbTreatmentThreshold"
         /// use larger minimum chart markers and narrower dose ranges
         case useSmallDoseTreatmentScale = "useSmallDoseTreatmentScale"
+        /// NovoPen registration by NFC serial.
+        case novoPenRegistrations = "novoPenRegistrations"
+        /// Older settings and backups stored three separate dictionaries.
+        case novoPenPenKinds = "novoPenPenKinds"
+        case novoPenModels = "novoPenModels"
+        case novoPenBodyColours = "novoPenBodyColours"
         /// should the micro-boluses be listed in the treatment list/table?
         case showSmallBolusTreatmentsInList = "showSmallBolusTreatmentsInList"
         /// should the normal boluses be listed in the treatment list/table?
@@ -224,6 +236,8 @@ extension UserDefaults {
         /// should the BG Checks be listed in the treatment list/table?
         case showBgCheckTreatmentsInList = "showBgCheckTreatmentsInList"
         /// should the notes be listed in the treatment list/table?
+        case showKetoneTreatmentsInList
+        case hideInactiveBluetoothDevices
         case showNoteTreatmentsInList = "showNoteTreatmentsInList"
         /// should basal injections be listed independently of notes and pump basal?
         case showBasalInjectionTreatmentsInList = "showBasalInjectionTreatmentsInList"
@@ -532,9 +546,6 @@ extension UserDefaults {
         /// dictionary representation of readings that were shared with Loop (or another OS-AID system using the same method). This is not the json representation, it's an array of dictionary
         case readingsStoredInSharedUserDefaultsAsDictionary = "readingsStoredInSharedUserDefaultsAsDictionary"
 
-        /// timestamp lastest reading shared with Loop/OS-AID
-        case timeStampLatestLoopSharedBgReading = "timeStampLatestLoopSharedBgReading"
-
         // Trace
         /// should debug level logs be added in trace file or not, and also in NSLog
         case addDebugLevelLogsInTraceFileAndNSLog = "addDebugLevelLogsInTraceFileAndNSLog"
@@ -573,7 +584,11 @@ extension UserDefaults {
         /// should the BG values be written to a shared app group?
         case loopShareType = "loopShareType"
         /// should smoothed/final values be shared with OS-AID apps instead of adjusted/calculated values?
-        case loopShareSmoothedData = "loopShareSmoothedData"
+        case loopShareSmoothedLatestReading = "loopShareSmoothedLatestReading"
+        case loopShareLiveReadings = "loopShareLiveReadings"
+        case latestReadingSmoothingStrength = "latestReadingSmoothingStrength"
+        case bgAdjustmentEditingPreferences = "bgAdjustmentEditingPreferences"
+        case enableLatestReadingSmoothing = "enableLatestReadingSmoothing"
         /// should Medtrum Nano values be shared with OS-AID apps despite accuracy concerns?
         case loopShareMedtrumNano = "loopShareMedtrumNano"
         /// did user authorize the storage of "frequent" writes to Nightscout or not (i.e. every 60 seconds instead of every 5 minutes)
@@ -586,10 +601,6 @@ extension UserDefaults {
         case dexcomG7PairingCode = "dexcomG7PairingCode"
         /// G7 primary authentication role, stored per transmitter
         case dexcomG7BluetoothSlot = "dexcomG7BluetoothSlot"
-        /// to create artificial delay in readings stored in sharedUserDefaults for loop. Minutes.
-        /// Default value 0, if used then recommended value is multiple of 5 (eg 5 ot 10)
-        case loopDelaySchedule = "loopDelaySchedule"
-        case loopDelayValueInMinutes = "loopDelayValueInMinutes"
         /// used for Libre data parsing - only for Libre 1 or Libre 2 read via transmitter, ie full NFC block
         case previousRawLibreValues = "previousRawLibreValues"
         /// used for storing data read with Libre 2 direct
@@ -639,6 +650,8 @@ extension UserDefaults {
         /// should the landscape chart view show statistics info or just a large chart
         case showStatisticsOnLandscapeChart = "showStatisticsOnLandscapeChart"
     }
+
+    #if os(iOS)
 
 
     // MARK: - =====  User Configurable Settings ======
@@ -1123,9 +1136,6 @@ extension UserDefaults {
         }
         set {
             set(newValue, forKey: Key.enableSmoothing.rawValue)
-            if !newValue {
-                loopShareSmoothedData = false
-            }
         }
     }
 
@@ -1166,6 +1176,12 @@ extension UserDefaults {
         set {
             set(newValue.rawValue, forKey: Key.bgSmoothingAlgorithm.rawValue)
         }
+    }
+
+    /// The Hampel variant now uses the existing Savitzky-Golay selection.
+    func migrateLegacySmoothingAlgorithm() {
+        guard string(forKey: Key.bgSmoothingAlgorithm.rawValue) == "hampelSavitzkyGolay" else { return }
+        bgSmoothingAlgorithm = .savitzkyGolay
     }
 
     /// should faster CGM streams be reduced to visible 5 minute readings?
@@ -1758,6 +1774,16 @@ extension UserDefaults {
     }
 
     /// should the app show the Note treatments in the treatments list/table?
+    var showKetoneTreatmentsInList: Bool {
+        get { object(forKey: Key.showKetoneTreatmentsInList.rawValue) as? Bool ?? true }
+        set { set(newValue, forKey: Key.showKetoneTreatmentsInList.rawValue) }
+    }
+
+    var hideInactiveBluetoothDevices: Bool {
+        get { object(forKey: Key.hideInactiveBluetoothDevices.rawValue) as? Bool ?? false }
+        set { set(newValue, forKey: Key.hideInactiveBluetoothDevices.rawValue) }
+    }
+
     @objc dynamic var showNoteTreatmentsInList: Bool {
         // default value for bool in userdefaults is false, by default we want the app to *show* the Note treatments in the treatments table
         get {
@@ -1798,6 +1824,35 @@ extension UserDefaults {
     @objc dynamic var useSmallDoseTreatmentScale: Bool {
         get { bool(forKey: Key.useSmallDoseTreatmentScale.rawValue) }
         set { set(newValue, forKey: Key.useSmallDoseTreatmentScale.rawValue) }
+    }
+
+    @objc dynamic var novoPenRegistrations: [String: [String: String]] {
+        get { dictionary(forKey: Key.novoPenRegistrations.rawValue) as? [String: [String: String]] ?? [:] }
+        set { set(newValue, forKey: Key.novoPenRegistrations.rawValue) }
+    }
+
+    var registeredNovoPens: [String: NovoPenRegistration] {
+        get { novoPenRegistrations.compactMapValues(NovoPenRegistration.init(storedValues:)) }
+        set { novoPenRegistrations = newValue.mapValues(\.storedValues) }
+    }
+
+    /// Imports legacy records on upgrade or restore. Existing unified registrations take precedence.
+    func migrateLegacyNovoPenRegistrations() {
+        let kinds = dictionary(forKey: Key.novoPenPenKinds.rawValue) as? [String: String] ?? [:]
+        let models = dictionary(forKey: Key.novoPenModels.rawValue) as? [String: String] ?? [:]
+        let colours = dictionary(forKey: Key.novoPenBodyColours.rawValue) as? [String: String] ?? [:]
+        var registrations = registeredNovoPens
+
+        for (serial, kind) in kinds where registrations[serial] == nil {
+            registrations[serial] = NovoPenRegistration(storedValues: [
+                "kind": kind, "model": models[serial] ?? "", "colour": colours[serial] ?? ""
+            ])
+        }
+
+        if registrations != registeredNovoPens { registeredNovoPens = registrations }
+        for key in [Key.novoPenPenKinds, .novoPenModels, .novoPenBodyColours] {
+            if object(forKey: key.rawValue) != nil { removeObject(forKey: key.rawValue) }
+        }
     }
 
     /// max canula age (CAGE) as Int - if nil, return default value
@@ -1952,6 +2007,8 @@ extension UserDefaults {
         }
     }
 
+    #endif
+
     /// active transmitter ID. Optional as should be set to nil if there is no transmitter connected. Used for the UI to configure sensor type in case no sensor serial number is availabel (for example Dexcom).
     @objc dynamic var activeSensorTransmitterId: String? {
         get {
@@ -1962,6 +2019,7 @@ extension UserDefaults {
         }
     }
 
+    #if os(iOS)
     /// Local session identity only; never exported or restored onto another app/device.
     var dexcomSensorSessionIdentityData: Data? {
         get { data(forKey: Key.dexcomSensorSessionIdentityData.rawValue) }
@@ -1978,6 +2036,8 @@ extension UserDefaults {
         }
     }
 
+    #endif
+
     /// active sensor max sensor days. Optional as should be set to nil if no successful login has happened and/or if no active sensor is returned
     var activeSensorMaxSensorAgeInDays: Double? {
         get {
@@ -1988,6 +2048,7 @@ extension UserDefaults {
         }
     }
 
+    #if os(iOS)
     /// overriden active sensor max sensor days. Optional as should be set to nil if the user isn't using a G6 and hasn't overriden manually the max days
     var activeSensorMaxSensorAgeInDaysOverridenAnubis: Double? {
         get {
@@ -2914,16 +2975,6 @@ extension UserDefaults {
         }
     }
 
-    /// timestamp lastest reading shared via the selected Shared App Group
-    var timeStampLatestLoopSharedBgReading:Date? {
-        get {
-            return object(forKey: Key.timeStampLatestLoopSharedBgReading.rawValue) as? Date
-        }
-        set {
-            set(newValue, forKey: Key.timeStampLatestLoopSharedBgReading.rawValue)
-        }
-    }
-
 
     // MARK: - =====  Developer Settings ======
 
@@ -2968,18 +3019,6 @@ extension UserDefaults {
         }
     }
 
-    /// to create artificial delay in readings stored in sharedUserDefaults for loop. Minutes.
-    ///
-    /// Default value 0, if used then recommended value is multiple of 5 (eg 5 ot 10)
-    @objc dynamic var loopDelaySchedule: String? {
-        get {
-            return string(forKey: Key.loopDelaySchedule.rawValue)
-        }
-        set {
-            set(newValue, forKey: Key.loopDelaySchedule.rawValue)
-        }
-    }
-
     /// should the BG values be shared with a specified app group
     var loopShareType: LoopShareType {
         get {
@@ -2988,19 +3027,46 @@ extension UserDefaults {
         }
         set {
             set(newValue.rawValue, forKey: Key.loopShareType.rawValue)
-            loopShareSmoothedData = false
+            loopShareSmoothedLatestReading = false
             loopShareMedtrumNano = false
         }
     }
 
-    /// Share smoothed/final glucose values with OS-AID app groups.
-    /// Default false. Reset to false when OS-AID target or Glucose smoothing is changed.
-    var loopShareSmoothedData: Bool {
+    @objc dynamic var enableLatestReadingSmoothing: Bool {
+        get { bool(forKey: Key.enableLatestReadingSmoothing.rawValue) }
+        set {
+            set(newValue, forKey: Key.enableLatestReadingSmoothing.rawValue)
+            if !newValue {
+                loopShareSmoothedLatestReading = false
+            }
+        }
+    }
+
+    var latestReadingSmoothingMode: LatestReadingSmoothing.Mode {
         get {
-            return bool(forKey: Key.loopShareSmoothedData.rawValue) && loopShareType != .disabled && enableSmoothing
+            guard enableLatestReadingSmoothing else { return .off }
+            let strength = string(forKey: Key.latestReadingSmoothingStrength.rawValue).flatMap(LatestReadingSmoothing.Mode.init(rawValue:))
+            return strength.flatMap { $0.isEnabled ? $0 : nil } ?? .medium
         }
         set {
-            set(newValue && loopShareType != .disabled && enableSmoothing, forKey: Key.loopShareSmoothedData.rawValue)
+            if newValue.isEnabled {
+                set(newValue.rawValue, forKey: Key.latestReadingSmoothingStrength.rawValue)
+            }
+            enableLatestReadingSmoothing = newValue.isEnabled
+        }
+    }
+
+    var loopShareSmoothedLatestReading: Bool {
+        get {
+            bool(forKey: Key.loopShareSmoothedLatestReading.rawValue)
+                && enableLatestReadingSmoothing && canPublishOSAidData
+        }
+        set {
+            let enabled = newValue && enableLatestReadingSmoothing && canPublishOSAidData
+            set(enabled, forKey: Key.loopShareSmoothedLatestReading.rawValue)
+            if !enabled {
+                removeObject(forKey: Key.loopShareLiveReadings.rawValue)
+            }
         }
     }
 
@@ -3042,6 +3108,8 @@ extension UserDefaults {
         }
     }
 
+    #endif
+
     /// for Libre 2 : suppress sending unlockPayLoad, this will allow to run xDrip4iOS/Libre 2 in parallel with other app(s)
     var suppressUnLockPayLoad: Bool {
         get {
@@ -3052,17 +3120,7 @@ extension UserDefaults {
         }
     }
 
-    /// to create artificial delay in readings stored in sharedUserDefaults for loop. Minutes.
-    ///
-    /// Default value 0, if used then recommended value is multiple of 5 (eg 5 ot 10)
-    @objc dynamic var loopDelayValueInMinutes: String? {
-        get {
-            return string(forKey: Key.loopDelayValueInMinutes.rawValue)
-        }
-        set {
-            set(newValue, forKey: Key.loopDelayValueInMinutes.rawValue)
-        }
-    }
+    #if os(iOS)
 
     /// LibreLinkUp version
     @objc dynamic var libreLinkUpVersion: String? {
@@ -3215,6 +3273,8 @@ extension UserDefaults {
         }
     }
 
+    #endif
+
     /// used for storing data read with Libre 2 direct
     var previousRawGlucoseValues: [Int]? {
         get {
@@ -3260,6 +3320,8 @@ extension UserDefaults {
         }
     }
 
+    #if os(iOS)
+
     /// addDebugLevelLogsInTraceFileAndNSLog - default false
     var addDebugLevelLogsInTraceFileAndNSLog: Bool {
         get {
@@ -3269,6 +3331,8 @@ extension UserDefaults {
             set(newValue, forKey: Key.addDebugLevelLogsInTraceFileAndNSLog.rawValue)
         }
     }
+
+    #endif
 
     /// will be set to true when UIApplication.willEnterForegroundNotification is triggered. And to false when app goes back to background
     ///
@@ -3282,6 +3346,8 @@ extension UserDefaults {
         }
     }
 
+    #if os(iOS)
+
     /// to merge from 3.x to 4.x, can be deleted once 3.x is not used anymore
     var cgmTransmitterDeviceAddress: String? {
         get {
@@ -3291,6 +3357,8 @@ extension UserDefaults {
             set(newValue, forKey: Key.cgmTransmitterDeviceAddress.rawValue)
         }
     }
+
+    #endif
 
     /// web oop parameters, only for bubble, miaomiao and Libre 2
     var libre1DerivedAlgorithmParameters: Libre1DerivedAlgorithmParameters? {
@@ -3386,6 +3454,8 @@ extension UserDefaults {
         }
     }
 
+    #if os(iOS)
+
     /// in case the user disconnects a transmitter with integrated sensor (e.g. Libre 2), this value will be set to true.
     /// RootViewController will observe this value and if it becomes set to true, it will stop the active sensor session
     @objc dynamic var stopActiveSensor: Bool {
@@ -3441,4 +3511,5 @@ extension UserDefaults {
             set(newValue, forKey: Key.didMigrateAlertSnoozePeriodsToReducedOptions.rawValue)
         }
     }
+    #endif
 }

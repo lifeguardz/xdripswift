@@ -1,3 +1,4 @@
+"common_backfilled" = "Заповнено заднім числом";
 
 /////////////////////////////////////////////////////////////////////////////////////////////
 /////   Translation needed - remove this header after translation                       /////
@@ -188,3 +189,4 @@
 
 /* Status label, including Direct to Watch in Advanced Settings. */
 "common_enabled" = "Увімкнено";
+"common_disabled" = "Вимкнено";

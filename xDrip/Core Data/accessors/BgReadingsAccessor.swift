@@ -96,7 +96,7 @@ class BgReadingsAccessor: ObservableObject {
     /// - returns: an array with readings, can be empty array.
     ///     Order by timestamp, descending meaning the reading at index 0 is the youngest
 
-    func getLatestBgReadings(limit: Int?, fromDate: Date?, forSensor sensor: Sensor?, ignoreRawData: Bool, ignoreCalculatedValue: Bool, includingSuppressed: Bool = false) -> [BgReading] {
+    func getLatestBgReadings(limit: Int?, fromDate: Date?, forSensor sensor: Sensor?, ignoreRawData: Bool, ignoreCalculatedValue: Bool, includingSuppressed: Bool = false, includingStartDate: Bool = false) -> [BgReading] {
 
         var returnValue: [BgReading] = []
 
@@ -112,7 +112,7 @@ class BgReadingsAccessor: ObservableObject {
             var subPredicates = [NSPredicate]()
 
             if let fromDate = fromDate {
-                subPredicates.append(NSPredicate(format: "timeStamp > %@", NSDate(timeIntervalSince1970: fromDate.timeIntervalSince1970)))
+                subPredicates.append(NSPredicate(format: includingStartDate ? "timeStamp >= %@" : "timeStamp > %@", fromDate as NSDate))
             }
 
             if !includingSuppressed {
@@ -151,6 +151,25 @@ class BgReadingsAccessor: ObservableObject {
         }
 
         return returnValue
+    }
+
+    /// Nightscout needs the latest downloaded reading even if the five-minute cadence hides it.
+    func latestCalculatedReadingTimestamp(after date: Date) -> Date? {
+        let context = coreDataManager.mainManagedObjectContext
+        return context.performAndWait {
+            let request: NSFetchRequest<BgReading> = BgReading.fetchRequest()
+            // Filter before limiting the fetch so a newer uncalculated reading cannot hide a valid one.
+            request.predicate = NSPredicate(format: "timeStamp > %@ AND calculatedValue != 0", date as NSDate)
+            request.sortDescriptors = [NSSortDescriptor(key: #keyPath(BgReading.timeStamp), ascending: false)]
+            request.fetchLimit = 1
+
+            do {
+                return try context.fetch(request).first?.timeStamp
+            } catch {
+                trace("Unable to fetch latest calculated reading timestamp: %{public}@", log: log, category: ConstantsLog.categoryApplicationDataBgReadings, type: .error, error.localizedDescription)
+                return nil
+            }
+        }
     }
 
     /// Snapshot variant that returns value types (thread-safe, no Core Data objects escape)
@@ -229,6 +248,21 @@ class BgReadingsAccessor: ObservableObject {
         }
 
         return returnValue
+    }
+
+    /// File and service exports use the unfiltered live edge and the stored historical series.
+    func historicalUploadTrend(for reading: BgReading) -> (slope: Double, hidden: Bool) {
+        guard reading.latestSmoothedValue != nil else {
+            return (reading.calculatedValueSlope, reading.hideSlope)
+        }
+        let interval = TimeInterval.minutes(Double(ConstantsBGGraphBuilder.maxSlopeInMinutes))
+        let minimum = TimeInterval.minutes(Double(ConstantsBGGraphBuilder.minSlopeInMinutes))
+        let prior = getLatestBgReadings(limit: nil, fromDate: reading.timeStamp.addingTimeInterval(-interval),
+                                       forSensor: nil, ignoreRawData: true, ignoreCalculatedValue: false)
+            .first { reading.timeStamp.timeIntervalSince($0.timeStamp) >= minimum }
+        guard let prior else { return (0, true) }
+        return BgReading.slope(currentValue: reading.historicalValue, currentDate: reading.timeStamp,
+                               previousValue: prior.historicalValue, previousDate: prior.timeStamp)
     }
 
     /// Returns plain Date timestamps for readings in the last 24 hours up to endingAt.
@@ -311,10 +345,11 @@ class BgReadingsAccessor: ObservableObject {
     /// - returns:
     ///        readings sorted by timestamp, ascending (ie first is oldest)
     /// - parameters:
-    ///     - to : if specified, only return readings with timestamp  smaller than fromDate (not equal to)
-    ///     - from : if specified, only return readings with timestamp greater than fromDate (not equal to)
+    ///     - to : if specified, only return readings with timestamps before this date
+    ///     - from : if specified, only return readings with timestamps after this date
     ///     - managedObjectContext : the ManagedObjectContext to use
-    func getBgReadings(from: Date?, to: Date?, on managedObjectContext: NSManagedObjectContext, includingSuppressed: Bool = false) -> [BgReading] {
+    ///     - includingEndpoints : include both dates when a bounded range is supplied
+    func getBgReadings(from: Date?, to: Date?, on managedObjectContext: NSManagedObjectContext, includingSuppressed: Bool = false, includingEndpoints: Bool = false) -> [BgReading] {
 
         let fetchRequest: NSFetchRequest<BgReading> = BgReading.fetchRequest()
         fetchRequest.sortDescriptors = [NSSortDescriptor(key: #keyPath(BgReading.timeStamp), ascending: true)]
@@ -322,7 +357,9 @@ class BgReadingsAccessor: ObservableObject {
         // create predicate
         var subPredicates = [NSPredicate]()
 
-        if let from = from, to == nil {
+        if includingEndpoints, let from, let to {
+            subPredicates.append(NSPredicate(format: "timeStamp >= %@ AND timeStamp <= %@", from as NSDate, to as NSDate))
+        } else if let from = from, to == nil {
             subPredicates.append(NSPredicate(format: "timeStamp > %@", NSDate(timeIntervalSince1970: from.timeIntervalSince1970)))
         } else if let to = to, from == nil {
             subPredicates.append(NSPredicate(format: "timeStamp < %@", NSDate(timeIntervalSince1970: to.timeIntervalSince1970)))

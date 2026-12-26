@@ -1,3 +1,4 @@
+"common_backfilled" = "Συμπληρώθηκε αναδρομικά";
 "common_Ok" = "OK";
 "common_cancel" = "Ακύρωση";
 "common_close" = "Κλείσιμο";
@@ -89,3 +90,4 @@
 
 /* Status label, including Direct to Watch in Advanced Settings. */
 "common_enabled" = "Ενεργό";
+"common_disabled" = "Απενεργοποιημένο";

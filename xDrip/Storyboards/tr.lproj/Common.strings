@@ -1,3 +1,4 @@
+"common_backfilled" = "Geri dolduruldu";
 "common_Ok" = "TAMAM";
 "common_cancel" = "İptal";
 "common_close" = "Kapat";
@@ -89,3 +90,4 @@
 
 /* Status label, including Direct to Watch in Advanced Settings. */
 "common_enabled" = "Etkin";
+"common_disabled" = "Devre dışı";

@@ -1,6 +1,6 @@
 //
 //  DirectWatchCollectedReadingsView.swift
-//  xDrip Watch App
+//  xDrip4iOS Watch app
 //
 //  Created by Paul Plant on 14/10/26.
 //  Copyright © 2026 Johan Degraeve. All rights reserved.
@@ -12,6 +12,13 @@ import SwiftUI
 struct DirectWatchCollectedReadingsView: View {
     @EnvironmentObject private var watchState: WatchStateModel
     @ObservedObject var collector: DirectWatchCollector
+    @ObservedObject private var uploadCoordinator: DirectWatchUploadCoordinator
+    @ScaledMetric(relativeTo: .body) private var uploadSymbolSize: CGFloat = 14
+
+    init(collector: DirectWatchCollector) {
+        self.collector = collector
+        uploadCoordinator = collector.uploadCoordinator
+    }
 
     // Use the requested 24-hour HH:mm clock in the device's current time zone.
     private static let timestampFormatter: DateFormatter = {
@@ -24,20 +31,19 @@ struct DirectWatchCollectedReadingsView: View {
 
     var body: some View {
         // Show the full local store, including older readings still waiting for phone sync.
-        let readings = collector.readings.sorted { $0.measuredAt > $1.measuredAt }
-        let referenced = Set(readings.compactMap(\.collectionSessionID))
-        let oldestCollectedAt = readings.compactMap(\.collectedAt).min() ?? .distantPast
+        let readings = collector.readingsWithinSessions.sorted { $0.timeStamp > $1.timeStamp }
+        let referenced = Set(readings.compactMap(\.collectionSessionId))
+        let oldestCollectedAt = readings.compactMap(\.watchCollectedAt).min() ?? .distantPast
         let sessions = collector.collectionSessions.filter {
             referenced.contains($0.id) || $0.startedAt >= oldestCollectedAt
         }.reversed()
-        let ungroupedReadings = readings.filter { $0.collectionSessionID == nil }
+        let ungroupedReadings = readings.filter { $0.collectionSessionId == nil }
         List {
             ForEach(Array(sessions)) { session in
-                let sessionReadings = readings.filter { $0.collectionSessionID == session.id }
-                let containsFirstReading = session.firstReadingID.map { sessionReadings.last?.id == $0 } ?? true
-                let showsStart = containsFirstReading && !collector.readings.contains {
-                    $0.collectionSessionID == session.id && $0.measuredAt < (sessionReadings.last?.measuredAt ?? .distantPast)
-                }
+                let sessionReadings = readings.filter { $0.collectionSessionId == session.id }
+                let showsStart = session.firstReadingID.map { firstID in
+                    sessionReadings.contains { $0.id == firstID }
+                } ?? true
                 // Each collection session has one card, with simple rows inside it.
                 Section {
                     VStack(spacing: 6) {
@@ -57,6 +63,7 @@ struct DirectWatchCollectedReadingsView: View {
                                 .padding(.bottom, 8)
                         }
                     }
+                    .padding(.top, session.id == sessions.first?.id ? 12 : 0)
                 }
             }
             // Older app versions did not save sessions. Keep those readings separate
@@ -66,39 +73,82 @@ struct DirectWatchCollectedReadingsView: View {
                     VStack(spacing: 6) {
                         readingRows(ungroupedReadings, session: nil)
                     }
+                    .padding(.top, sessions.isEmpty ? 12 : 0)
                 }
             }
             if readings.isEmpty && sessions.isEmpty {
                 Section {
                     Text(TextsDirectWatch.noCollectedReadings)
                         .foregroundStyle(.secondary)
+                        .padding(.top, 12)
                 }
             }
         }
         .navigationTitle(TextsDirectWatch.collectedReadings)
     }
 
-    private func readingRows(_ readings: [DirectWatchReading], session: DirectWatchCollectionSession?, showsStart: Bool = false) -> some View {
+    private func readingRows(_ readings: [DirectWatchBgReading], session: DirectWatchCollectionSession?, showsStart: Bool = false) -> some View {
         ForEach(readings) { reading in
-            ScaledDataSourceRow(height: 24) {
-                Text(Self.timestampFormatter.string(from: reading.measuredAt))
-                    .monospacedDigit()
-            } trailing: {
-                Text("\(reading.mgDl.mgDlToMmolAndToString(mgDl: watchState.isMgDl)) \(watchState.bgUnitString())")
-                    .monospacedDigit()
+            let isBackfilled = reading.isBackfilledInCollectedReadings
+            // The interval measures the gap to the earlier reading or session start.
+            let hasEarlierReading = reading.id != readings.last?.id
+            let interval = !isBackfilled && (showsStart || hasEarlierReading) ? session?.intervalBefore(reading, in: readings) : nil
+            let uploadRows = uploadCoordinator.readingUploadRows(for: reading)
+            VStack(spacing: 2) {
+                ScaledDataSourceRow(height: 24) {
+                    HStack(spacing: 4) {
+                        Text(Self.timestampFormatter.string(from: reading.timeStamp))
+                            .monospacedDigit()
+                        if isBackfilled {
+                            Circle()
+                                .foregroundStyle(ConstantsUI.backfilledReadingIndicatorDotColor)
+                                .frame(width: ConstantsUI.backfilledReadingIndicatorDotSize, height: ConstantsUI.backfilledReadingIndicatorDotSize)
+                                .accessibilityLabel(Texts_Common.backfilled)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                } trailing: {
+                    Text(collectedGlucoseText(reading))
+                        .monospacedDigit()
+                }
+                .font(.system(size: 17))
+                .foregroundStyle(.colorPrimary)
+
+                if interval != nil || !uploadRows.isEmpty {
+                    HStack(spacing: 5) {
+                        if let interval {
+                            let status = DirectWatchReadingStatus(age: interval)
+                            Text(TextsDirectWatch.readingGap(interval))
+                                .font(.system(size: 15))
+                                .foregroundStyle(ConstantsDirectWatch.statusColor(for: status))
+                        }
+                        Spacer(minLength: 4)
+                        ForEach(uploadRows) { row in uploadStatusIcon(row) }
+                    }
+                }
             }
-            .font(.system(size: 17))
-            .foregroundStyle(.colorPrimary)
-            // This interval separates the reading above from its earlier reading or resume below.
-            if (showsStart || reading.id != readings.last?.id),
-               let session, let interval = session.intervalBefore(reading, in: collector.readings) {
-                let status = DirectWatchReadingStatus(age: interval)
-                Text(TextsDirectWatch.readingGap(interval))
-                    .font(.system(size: 15))
-                    .foregroundStyle(ConstantsDirectWatch.statusColor(for: status))
-                    .frame(maxWidth: .infinity, alignment: .center)
+            if hasEarlierReading {
+                Divider()
             }
         }
+    }
+
+    private func collectedGlucoseText(_ reading: DirectWatchBgReading) -> String {
+        let value = reading.effectiveGlucoseInMgDl
+        if reading.watchAdjustment?.adjustedValue != nil {
+            if value >= ConstantsCalibrationAlgorithms.maximumBgReadingCalculatedValue { return Texts_Common.HIGH }
+            if value <= ConstantsCalibrationAlgorithms.minimumBgReadingCalculatedValue { return Texts_Common.LOW }
+        }
+        return "\(value.mgDlToMmolAndToString(mgDl: watchState.isMgDl)) \(watchState.bgUnitString())"
+    }
+
+    private func uploadStatusIcon(_ row: DirectWatchUploadCoordinator.ReadingUploadRow) -> some View {
+        Image(systemName: "icloud.and.arrow.up")
+            .font(.system(size: uploadSymbolSize))
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(row.status.color)
+            .accessibilityLabel(Text(row.title))
+            .accessibilityValue(Text(row.status.title))
     }
 
     private func sessionBoundary(_ session: DirectWatchCollectionSession, ending: Bool) -> some View {
@@ -110,5 +160,26 @@ struct DirectWatchCollectedReadingsView: View {
         .foregroundStyle(.yellow)
         .lineLimit(1)
         .minimumScaleFactor(0.8)
+    }
+}
+
+private extension DirectWatchServiceReadingStatus {
+    var color: Color {
+        switch self {
+        case .uploaded: return .green
+        case .pending: return .orange
+        case .error: return .red
+        case .disabled, .notTracked: return .gray.opacity(0.5)
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .uploaded: return TextsDirectWatch.uploaded
+        case .pending: return TextsDirectWatch.uploadPending
+        case .error: return TextsDirectWatch.uploadError
+        case .disabled: return TextsDirectWatch.disabled
+        case .notTracked: return TextsDirectWatch.uploadNotTracked
+        }
     }
 }
